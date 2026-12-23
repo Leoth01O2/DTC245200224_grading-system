@@ -1,0 +1,16 @@
+## .NET build artifacts
+bin/
+obj/
+*.user
+*.suo
+*.cache
+.vs/
+.vscode/
+.idea/
+
+## OS / misc
+Thumbs.db
+.DS_Store
+
+## Local env overrides
+.env
