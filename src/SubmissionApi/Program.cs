@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Shared.Contracts;
 using Shared.Data;
+using SubmissionApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -11,10 +12,15 @@ var connectionString = builder.Configuration.GetConnectionString("Default")
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(connectionString));
 
+// Đăng ký Singleton vì RabbitMqPublisher dùng chung 1 IConnection/IChannel
+// và đã có SemaphoreSlim(1, 1) bảo vệ khi nhiều HTTP request cùng publish.
+builder.Services.AddSingleton<RabbitMqPublisher>();
+
 var app = builder.Build();
 
-// Tự tạo bảng (EnsureCreated) và seed 3 bài tập mẫu khi khởi động.
+// Tự tạo bảng (EnsureCreated), seed 3 bài tập mẫu và thử kết nối RabbitMQ khi khởi động.
 await EnsureDatabaseAndSeedAsync(app);
+await app.Services.GetRequiredService<RabbitMqPublisher>().InitializeAsync();
 
 // Đúng 4 REST endpoint tối thiểu theo Đề tài 15.
 app.MapGet("/assignments", GetAssignmentsAsync);
@@ -46,6 +52,7 @@ static async Task<IResult> CreateSubmissionAsync(
     int id,
     CreateSubmissionRequest request,
     AppDbContext db,
+    RabbitMqPublisher publisher,
     ILogger<Program> logger)
 {
     if (string.IsNullOrWhiteSpace(request.StudentId) || string.IsNullOrWhiteSpace(request.Content))
@@ -72,7 +79,14 @@ static async Task<IResult> CreateSubmissionAsync(
     db.Submissions.Add(submission);
     await db.SaveChangesAsync();
 
-    // Ngày 4 sẽ bổ sung gửi sự kiện SubmissionSubmittedEvent vào RabbitMQ tại đây.
+    var submittedEvent = new SubmissionSubmittedEvent(
+        submission.Id,
+        submission.AssignmentId,
+        submission.StudentId,
+        submission.SubmittedAt);
+
+    await publisher.PublishSubmissionSubmittedAsync(submittedEvent);
+
     logger.LogInformation(
         "Đã lưu bài nộp {SubmissionId} cho bài tập {AssignmentId} của sinh viên {StudentId}.",
         submission.Id, submission.AssignmentId, submission.StudentId);
