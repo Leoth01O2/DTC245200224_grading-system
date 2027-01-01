@@ -60,6 +60,14 @@ static async Task<IResult> CreateSubmissionAsync(
         return Results.BadRequest(new { message = "StudentId và Content không được để trống." });
     }
 
+    var normalizedStudentId = request.StudentId.Trim();
+    var normalizedContent = request.Content.Trim();
+
+    if (normalizedStudentId.Length > 50)
+    {
+        return Results.BadRequest(new { message = "StudentId tối đa 50 ký tự." });
+    }
+
     var assignmentExists = await db.Assignments.AnyAsync(a => a.Id == id);
     if (!assignmentExists)
     {
@@ -70,8 +78,8 @@ static async Task<IResult> CreateSubmissionAsync(
     {
         Id = Guid.NewGuid(),
         AssignmentId = id,
-        StudentId = request.StudentId.Trim(),
-        Content = request.Content.Trim(),
+        StudentId = normalizedStudentId,
+        Content = normalizedContent,
         SubmittedAt = DateTime.UtcNow,
         Status = SubmissionStatuses.Submitted
     };
@@ -85,7 +93,24 @@ static async Task<IResult> CreateSubmissionAsync(
         submission.StudentId,
         submission.SubmittedAt);
 
-    await publisher.PublishSubmissionSubmittedAsync(submittedEvent);
+    try
+    {
+        await publisher.PublishSubmissionSubmittedAsync(submittedEvent);
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(
+            ex,
+            "Không thể gửi bài nộp {SubmissionId} vào RabbitMQ; hoàn tác bản ghi vừa lưu.",
+            submission.Id);
+
+        db.Submissions.Remove(submission);
+        await db.SaveChangesAsync();
+
+        return Results.Json(
+            new { message = "Hàng đợi chấm bài tạm thời chưa sẵn sàng, vui lòng thử lại sau." },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
 
     logger.LogInformation(
         "Đã lưu bài nộp {SubmissionId} cho bài tập {AssignmentId} của sinh viên {StudentId}.",

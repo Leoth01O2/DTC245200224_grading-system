@@ -47,8 +47,15 @@ hubConnection.On<SubmissionGradedEvent>("SubmissionGraded", result =>
 
 hubConnection.Reconnected += async _ =>
 {
-    await hubConnection.InvokeAsync("JoinStudentGroup", studentId);
-    Console.WriteLine($"\n[SIGNALR] Đã kết nối lại và vào lại nhóm {studentId}.");
+    try
+    {
+        await hubConnection.InvokeAsync("JoinStudentGroup", studentId);
+        Console.WriteLine($"\n[SIGNALR] Đã kết nối lại và vào lại nhóm {studentId}.");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"\n[SIGNALR] Kết nối lại thành công nhưng vào nhóm thất bại: {ex.Message}");
+    }
 };
 
 try
